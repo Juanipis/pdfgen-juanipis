@@ -391,11 +391,21 @@ figure.figure-unresolved,
   padding: 1pt 4pt;
   line-height: 1.0;
   text-align: center;
-  overflow-wrap: break-word;
   word-break: normal;
+  /* A word wider than its cell is split by syllable, with a hyphen, in the
+     document's language (the `lang` of <html>, from RenderOptions.language).
+     A limit zone of 100% means "only when the word does not fit the cell
+     on a line of its own": a word that fits moves whole to the next line
+     instead of being hyphenated to fill the current one. */
+  hyphens: auto;
+  hyphenate-limit-zone: 100%;
+  hyphenate-character: "-";
+  /* Last resort, for what no dictionary can split (a code, a URL). */
+  overflow-wrap: break-word;
 }
 
-/* A header is a label: it never splits inside a word. */
+/* A header is a label: it is hyphenated like a cell when it cannot fit,
+   but never cut at an arbitrary letter. */
 .pdfgen-table th {
   overflow-wrap: normal;
 }

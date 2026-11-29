@@ -2,13 +2,27 @@
 
 ## Unreleased
 
-What a rich-text editor writes now reaches the Word file, not only the PDF
-(measured against TipTap and documents pasted from Word, Google Docs and
-the web).
+## 0.2.3 - 2026-11-29
+
+Table cells hyphenate instead of cutting words at a random letter.
+
+### Fixed
+- PDF: a word wider than its table cell was cut at whatever letter hit the
+  cell edge, with no hyphen ("Complementació|n", "Coordinac|ión"). Cells
+  and headers now use `hyphens: auto` in the document's language (the
+  `lang` of `<html>`, from `RenderOptions.language`; `es-CO` hyphenates
+  with the Spanish dictionary) and print an ASCII hyphen. A word that fits
+  its cell is never hyphenated (`hyphenate-limit-zone: 100%`): it moves
+  whole to the next line. `overflow-wrap: break-word` stays only as the
+  last resort for what no dictionary can split. A header too wide for its
+  column no longer overflows into the next one. Same rule in the legacy
+  `boletin.css` tables.
 
 ## 0.2.2 - 2026-11-12
 
-- Automated release.
+What a rich-text editor writes now reaches the Word file, not only the PDF
+(measured against TipTap and documents pasted from Word, Google Docs and
+the web).
 
 ### Fixed
 - Word: inline formatting is walked recursively and accumulated. Italics
