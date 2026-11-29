@@ -282,8 +282,14 @@ html, body {
   padding: 2pt 4pt;
   line-height: 1.0;
   text-align: center;
-  overflow-wrap: break-word;
   word-break: normal;
+  /* A word wider than its cell is split by syllable, with a hyphen (see
+     report.css); a word that fits moves whole to the next line. */
+  hyphens: auto;
+  hyphenate-limit-zone: 100%;
+  hyphenate-character: "-";
+  /* Last resort, for what no dictionary can split. */
+  overflow-wrap: break-word;
 }
 
 .tabla-abaco thead th {
