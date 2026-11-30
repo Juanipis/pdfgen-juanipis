@@ -137,6 +137,7 @@ class HtmlRenderer:
             visual_layout=options.resolved_visual_layout(),
             source_dir=source_dir,
             policy=self.resource_policy(source_dir),
+            language=options.language,
         )
         sections = parser.extract_sections(root)
         if not sections:

@@ -160,7 +160,14 @@ def test_body_table_shares_sum_to_one_and_follow_content_length():
             ["Una descripción larga de una acción con bastante texto", "6,5", "84,48"]]
     shares = body_table_widths(rows)
     assert abs(sum(shares) - 1.0) < 1e-9
-    assert shares[0] > shares[1] and shares[0] < 0.7
+    assert shares[0] > shares[1]
+    # The numeric columns are not squeezed to nothing: each keeps at least
+    # its widest figure and its header word (0.2.4: floors per column; the
+    # spare width goes to the text column, not to stretch the figures).
+    from pdfgen_juanipis.tables import CELL_PAD_PT, longest_word_pt, text_width_pt
+    assert shares[1] * TEXT_WIDTH_PT >= longest_word_pt("Meta", 8.5, bold=True) + CELL_PAD_PT - 0.01
+    assert shares[2] * TEXT_WIDTH_PT >= text_width_pt("84,48", 8.5) + CELL_PAD_PT - 0.01
+    assert shares[2] * TEXT_WIDTH_PT >= longest_word_pt("Avance", 8.5, bold=True) + CELL_PAD_PT - 0.01
 
 
 def test_a_ragged_or_empty_table_does_not_crash():

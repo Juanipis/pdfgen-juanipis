@@ -38,15 +38,26 @@ HYPHENS = "-\u2010\u00ad"
 VARIANTS = ("", "body-table")
 
 
+#: Columns of short words that crowd the line. Since 0.2.4 a column is as
+#: wide as its longest word whenever the line has room, so the long words
+#: only hyphenate when the table really has more words than width. The
+#: compact grid is set smaller and, with many columns, with tighter
+#: padding: it takes more crowding to run out of width.
+CROWD = {
+    "": ["Uno dos", "Tres", "Cuatro", "Cinco", "Seis", "Siete"],
+    "body-table": ["Uno dos", "Tres", "Cuatro", "Cinco"],
+}
+
+
 def _html(variant: str) -> str:
     cells = ["Fila"] + list(LONG_WORDS) + [
         "Atención inmediata",
         "Respuesta oportuna",
         "Ajuste estructural",
         "Sí",
-    ]
+    ] + CROWD[variant]
     # A header too wide for its column is hyphenated like a cell.
-    head = "".join(f"<th>{LONG_WORDS[1] if i == 1 else f'Columna {i}'}</th>"
+    head = "".join(f"<th>{LONG_WORDS[1] if i == 1 else f'C{i}'}</th>"
                    for i in range(len(cells)))
     row = "".join(f"<td>{c}</td>" for c in cells)
     return (f'<h2>Sección</h2><p>Texto.</p><table class="{variant}"><thead><tr>{head}</tr></thead>'

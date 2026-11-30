@@ -64,6 +64,7 @@ from pdfgen_juanipis.contract import (
     wants_page_break_before,
 )
 from pdfgen_juanipis.fonts import DEFAULT_FONT_FAMILY, METRIC_COMPATIBLE
+from pdfgen_juanipis.tables import numeric_columns, row_role, squash
 from pdfgen_juanipis.options import Labels, RenderOptions
 from pdfgen_juanipis.packages import (
     PackageRegistry,
@@ -137,6 +138,8 @@ class _Context:
     accent_color: RGBColor = field(default_factory=lambda: _rgb("#f58634"))
     labels: Labels = field(default_factory=Labels)
     numbering: str = "roman"
+    #: BCP 47 tag: its number notation decides which table columns align right.
+    language: str = "es-CO"
 
 
 _CONTEXT: contextvars.ContextVar = contextvars.ContextVar("pdfgen_docx_context", default=_Context())
@@ -209,6 +212,7 @@ class DocxRenderer:
             accent_color=_rgb(package.color("accent") if package else "#f58634"),
             labels=options.labels,
             numbering=options.section_numbering,
+            language=options.language or "es-CO",
         )
         token = _CONTEXT.set(context)
         try:
@@ -1349,6 +1353,7 @@ def _emit_table(doc: Document, elem: Any) -> None:
     # PDF puts it there.
     _emit_table_title(doc, elem)
     rows: List[List[tuple]] = []  # [(text, is_header), ...] per row
+    roles: List[str] = []  # the declared role of each row (total / subtotal)
     for tr in elem.iter("tr"):
         cells = []
         for cell in tr:
@@ -1361,18 +1366,35 @@ def _emit_table(doc: Document, elem: Any) -> None:
                 child.tag in ("b", "strong") for child in cell.iter()
                 if child is not cell
             )
-            cells.append((_flatten_text(cell), tag == "th", emphasised))
+            # squash, not _flatten_text: a no-break space the producer put
+            # in a cell («(<\u00a05\u00a0años)») must reach Word as one.
+            cells.append((squash("".join(cell.itertext())), tag == "th", emphasised))
         if cells:
             rows.append(cells)
+            roles.append(row_role(tr))
     if not rows:
         return
     n_cols = max(len(r) for r in rows)
     table = doc.add_table(rows=len(rows), cols=n_cols)
     table.style = "Table Grid"
     is_body = is_body_table(elem)
+    leading_headers = 0
+    for row in rows:
+        if not any(h for _t, h, _b in row):
+            break
+        leading_headers += 1
+    # Same rule as the PDF: a column of numbers aligns right.
+    numeric = numeric_columns(
+        [[t for t, _h, _b in row] for row in rows],
+        language=_ctx().language, header_rows=max(1, leading_headers),
+    )
     widths = []
     if is_body:
-        widths = body_table_widths([[t for t, _h, _b in row] for row in rows])
+        widths = body_table_widths(
+            [[t for t, _h, _b in row] for row in rows],
+            numeric=numeric, language=_ctx().language,
+            header_rows=max(1, leading_headers),
+        )
         section = doc.sections[-1]
         usable = section.page_width - section.left_margin - section.right_margin
         table.autofit = False
@@ -1381,6 +1403,7 @@ def _emit_table(doc: Document, elem: Any) -> None:
     header_rows = 0
     for r_idx, row in enumerate(rows):
         row_is_header = any(h for _t, h, _b in row)
+        role = roles[r_idx]
         for c_idx in range(n_cols):
             text, is_header, emphasised = (
                 row[c_idx] if c_idx < len(row) else ("", False, False)
@@ -1396,12 +1419,21 @@ def _emit_table(doc: Document, elem: Any) -> None:
             run.font.size = Pt(8.5 if is_body else 8)
             para.paragraph_format.space_after = Pt(0)
             para.paragraph_format.line_spacing = 1.15 if is_body else 1.0
-            # The body style is justified now; a table cell is not prose
-            # and the stylesheet aligns it left in the PDF, so Word says
-            # so explicitly instead of inheriting.
-            para.alignment = WD_ALIGN_PARAGRAPH.LEFT
-            if is_header or (r_idx == 0 and row_is_header) or emphasised:
+            # The body style is justified now; a table cell is not prose.
+            # Text aligns left and a column of numbers right, header
+            # included, as the stylesheet does in the PDF.
+            para.alignment = (
+                WD_ALIGN_PARAGRAPH.RIGHT
+                # A spanning group-title row has fewer cells than columns:
+                # its cells do not sit over one column each.
+                if c_idx < len(numeric) and numeric[c_idx]
+                and (not is_header or len(row) == n_cols)
+                else WD_ALIGN_PARAGRAPH.LEFT
+            )
+            if is_header or (r_idx == 0 and row_is_header) or emphasised or role:
                 run.bold = True
+            if role:
+                _rule_above(cell, 12 if role == "total" else 8)
         if row_is_header and r_idx == header_rows:
             # `.pdfgen-table thead { display: table-header-group }` makes
             # WeasyPrint repeat the header on every page the table breaks
@@ -1418,6 +1450,21 @@ def _emit_table(doc: Document, elem: Any) -> None:
     # (`div.table-caption`) provides it; when there is none, add it.
     if not _table_is_followed_by_a_source_line(elem):
         doc.add_paragraph("")
+
+
+def _rule_above(cell: Any, size_eighths: int) -> None:
+    """A rule above ``cell`` (a total row), ``size_eighths`` of a point."""
+    tc_pr = cell._tc.get_or_add_tcPr()
+    borders = tc_pr.find(qn("w:tcBorders"))
+    if borders is None:
+        borders = etree.SubElement(tc_pr, qn("w:tcBorders"))
+    top = borders.find(qn("w:top"))
+    if top is None:
+        top = etree.SubElement(borders, qn("w:top"))
+    top.set(qn("w:val"), "single")
+    top.set(qn("w:sz"), str(size_eighths))
+    top.set(qn("w:space"), "0")
+    top.set(qn("w:color"), "000000")
 
 
 def _table_is_followed_by_a_source_line(elem: Any) -> bool:
