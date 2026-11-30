@@ -18,7 +18,6 @@ from lxml.html import HtmlElement
 
 from pdfgen_juanipis.contract import (
     TEXT_WIDTH_PT,
-    body_table_widths,
     is_body_table,
     is_document_heading,
     wants_keep_with_next,
@@ -27,6 +26,19 @@ from pdfgen_juanipis.contract import (
 from pdfgen_juanipis.options import Labels
 from pdfgen_juanipis.pdf.images import fit_image_src_for_pdf, read_image_bytes
 from pdfgen_juanipis.security import ResourcePolicy
+from pdfgen_juanipis.tables import (
+    DENSE_COLUMNS,
+    SPLIT_GAP_PT,
+    body_widths_pt,
+    estimated_height_pt,
+    numeric_columns,
+    pair_blocks,
+    reference_widths_pt,
+    row_heights_pt,
+    row_role,
+    split_rows,
+    squash,
+)
 from pdfgen_juanipis.pdf.visual_layout import (
     ResolvedPDFVisualLayoutConfig,
     classify_aspect_ratio,
@@ -50,8 +62,33 @@ CONSUMED_ATTR = "data-consumed-by-block"
 #: behind its headings. Rows stay whole and the header repeats.
 LONG_TABLE_ROWS = 30
 
-#: Width of a data grid's first (label) column, in points.
+#: Width of a data grid's first (label) column, in points. Kept for
+#: callers that build a block by hand; the parser sizes the label column
+#: by its content since 0.2.4.
 LABEL_COLUMN_WIDTH_PT = 120.0
+
+#: A body table of this many rows or fewer is never split across pages
+#: (unless it is taller than :data:`KEEP_WHOLE_MAX_HEIGHT_PT`): one or two
+#: rows stranded on the next page read as a different table.
+KEEP_WHOLE_MAX_ROWS = 8
+
+#: Above this estimated height a table may break even when it is short in
+#: rows: `avoid` on something that cannot fit a page leaves blank pages.
+#: The text block is 612pt tall; the title and the source note need the rest.
+KEEP_WHOLE_MAX_HEIGHT_PT = 540.0
+
+#: A grid of this many columns or fewer and more than
+#: :data:`SPLIT_MIN_ROWS` rows is printed in two blocks side by side
+#: (a 125-row, 3-column annex took three and a half pages).
+SPLIT_MAX_COLUMNS = 3
+SPLIT_MIN_ROWS = 40
+#: Height of the rows of one block, in points: two pairs of blocks (with
+#: their headers) fit the 612pt text block.
+SPLIT_BLOCK_HEIGHT_PT = 250.0
+
+#: Font sizes and row geometry of the two table variants (report.css).
+_BODY_FONT_PT = 8.5
+_GRID_FONT_PT = 8.0
 
 
 def first_text(root: HtmlElement, xpaths: List[str]) -> str:
@@ -125,8 +162,12 @@ class HtmlParser:
         source_dir: Optional[Path] = None,
         text_width_pt: float = TEXT_WIDTH_PT,
         policy: Optional[ResourcePolicy] = None,
+        language: Optional[str] = None,
     ) -> None:
         self.labels = labels or Labels()
+        #: BCP 47 tag of the document: its thousands and decimal marks
+        #: decide which table columns are numeric.
+        self.language = language or "es-CO"
         self.visual_layout: ResolvedPDFVisualLayoutConfig = (
             visual_layout
             if isinstance(visual_layout, ResolvedPDFVisualLayoutConfig)
@@ -412,20 +453,20 @@ class HtmlParser:
         # source line travels in the `div.table-caption` after the table
         # and is printed under it.
         caption_nodes = table_node.xpath("./caption")
-        title = " ".join(caption_nodes[0].text_content().split()) if caption_nodes else ""
+        title = squash(caption_nodes[0].text_content()) if caption_nodes else ""
         caption = ""
         following = table_node.getnext()
         if following is not None and str(following.tag).lower() == "div":
             if "table-caption" in (following.get("class") or "").split():
-                caption = " ".join(following.text_content().split())
+                caption = squash(following.text_content())
                 following.set(CONSUMED_ATTR, "1")
 
         if len(header_rows) >= 2:
             top_cells = header_rows[0].xpath("./th|./td")
             if top_cells:
-                first_header = " ".join(top_cells[0].text_content().split()) or first_header
+                first_header = squash(top_cells[0].text_content()) or first_header
             group_titles = top_cells[1:]
-            sub_cells = [" ".join(c.text_content().split()) for c in header_rows[1].xpath("./th|./td")]
+            sub_cells = [squash(c.text_content()) for c in header_rows[1].xpath("./th|./td")]
             expected = sum(int(c.attrib.get("colspan", "1")) for c in group_titles)
             if len(sub_cells) == expected + 1:
                 sub_cells = sub_cells[1:]
@@ -433,13 +474,13 @@ class HtmlParser:
             for group_cell in group_titles:
                 span = int(group_cell.attrib.get("colspan", "1"))
                 groups.append({
-                    "title": " ".join(group_cell.text_content().split()),
+                    "title": squash(group_cell.text_content()),
                     "months": sub_cells[index: index + span],
                 })
                 index += span
         elif len(header_rows) == 1:
             # One tier, rendered as one tier.
-            flat = [" ".join(c.text_content().split()) for c in header_rows[0].xpath("./th|./td")]
+            flat = [squash(c.text_content()) for c in header_rows[0].xpath("./th|./td")]
             if flat:
                 first_header = flat[0] or first_header
                 headers = [h or f"C{i + 1}" for i, h in enumerate(flat[1:])]
@@ -457,15 +498,19 @@ class HtmlParser:
                 continue
             # A one-cell row inside a grid (a group label spanning the
             # columns) keeps its label with empty values; it was dropped.
-            label = " ".join(cells[0].text_content().split())
-            vals = [" ".join(cell.text_content().split()) for cell in cells[1:]]
+            label = squash(cells[0].text_content())
+            vals = [squash(cell.text_content()) for cell in cells[1:]]
             # Emphasis survives the flattening: a row set in bold in the
             # markup (a total, a highlighted entity) stays bold.
             emphasised = any(
                 node.tag in ("b", "strong")
                 for cell in cells for node in cell.iter() if node is not cell
             )
-            body_rows.append({"dep": label, "vals": vals, "emphasised": emphasised})
+            # What the row IS, when the producer declares it: a total or a
+            # subtotal gets a rule above it and bold cells.
+            body_rows.append({
+                "dep": label, "vals": vals, "emphasised": emphasised, "role": row_role(tr),
+            })
         if not body_rows:
             return None
 
@@ -482,19 +527,73 @@ class HtmlParser:
             elif len(vals) > expected_cols:
                 row["vals"] = vals[:expected_cols]
 
-        # A BODY table is prose in a grid: left aligned, widths by
-        # content, and allowed to break across pages.
+        # The header row that sits over each column: the flat headers, or
+        # the lower tier of a two-tier header (the group title spans).
+        column_headers = [first_header if show_header else "", *(
+            headers if headers else [m for g in groups for m in g.get("months", [])]
+        )]
+        if not show_header:
+            column_headers = ["" for _ in column_headers]
+        grid = [column_headers, *[[row["dep"], *row["vals"]] for row in body_rows]]
+        numeric = numeric_columns(grid, language=self.language, header_rows=1)
+
+        # A BODY table is prose in a grid: text left, numbers right, widths
+        # by content, and it may break across pages — unless it is short.
         is_body = is_body_table(table_node)
-        widths = body_table_widths(
-            [[first_header, *headers], *[[row["dep"], *row["vals"]] for row in body_rows]]
-        ) if is_body else []
+        n_cols = len(column_headers)
+        split = (
+            not is_body
+            and n_cols <= SPLIT_MAX_COLUMNS
+            and len(body_rows) > SPLIT_MIN_ROWS
+        )
+        if is_body:
+            widths = body_widths_pt(
+                grid, total_width_pt=self.text_width_pt, font_size_pt=_BODY_FONT_PT,
+                numeric=numeric, header_rows=1,
+            )
+            table_width = self.text_width_pt
+            height = estimated_height_pt(
+                grid, widths, font_size_pt=_BODY_FONT_PT, line_height=1.15,
+                row_padding_pt=5.6,
+            )
+            keep = len(body_rows) <= KEEP_WHOLE_MAX_ROWS and height <= KEEP_WHOLE_MAX_HEIGHT_PT
+        else:
+            room = (self.text_width_pt - SPLIT_GAP_PT) / 2 if split else self.text_width_pt
+            widths, table_width = reference_widths_pt(
+                grid, total_width_pt=room, font_size_pt=_GRID_FONT_PT,
+                numeric=numeric, header_rows=1, fill=split,
+            )
+            keep = not split and len(body_rows) <= LONG_TABLE_ROWS
+        # A table that may break keeps its first and last two rows together,
+        # so a page never opens or closes on a single row of it.
+        row_groups = (
+            [{"kind": "rows", "rows": body_rows}] if keep
+            else [{"kind": kind, "rows": part} for kind, part in split_rows(body_rows)]
+        )
+        # Side by side: pairs of blocks, each pair kept whole. Laid out by
+        # the parser, not by CSS columns: WeasyPrint's column balancing let
+        # the last rows of a block run over the source note.
+        pairs: List[List[List[Dict[str, Any]]]] = []
+        if split:
+            heights = row_heights_pt(
+                grid[1:], widths, font_size_pt=_GRID_FONT_PT, line_height=1.15,
+                row_padding_pt=2.6,
+            )
+            pairs = [
+                [[body_rows[i] for i in block] for block in pair]
+                for pair in pair_blocks(heights, budget_pt=SPLIT_BLOCK_HEIGHT_PT)
+            ]
         return {
             "type": "table",
             "table": {
-                "breakable": len(body_rows) > LONG_TABLE_ROWS,
+                "breakable": not keep,
+                "keep": keep,
+                "split": split,
                 "total_width": self.text_width_pt,
-                "column_widths": [w * self.text_width_pt for w in widths],
-                "dep_width": None if is_body else LABEL_COLUMN_WIDTH_PT,
+                "table_width": table_width,
+                "column_widths": widths,
+                "numeric": numeric,
+                "dep_width": None,
                 "dep_header": first_header,
                 "show_header": show_header,
                 "title": title,
@@ -503,6 +602,11 @@ class HtmlParser:
                 "headers": headers,
                 "variant": "body" if is_body else "reference",
                 "rows": body_rows,
+                "row_groups": row_groups,
+                "pairs": pairs,
+                # Many columns: tighter cell padding (report.css is-dense),
+                # the padding the widths were computed with.
+                "dense": not is_body and n_cols >= DENSE_COLUMNS,
             },
         }
 

@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+## 0.2.4 - 2026-11-29
+
+Tables that read well printed: numbers to the right, short tables whole,
+columns as wide as their words, declared totals, long narrow grids in two
+blocks.
+
+### Added
+- Numeric columns are recognised from their content (every non-empty cell
+  a number in the document language's notation: thousands and decimal
+  marks, sign, percent; a dash or a short "n. d." does not count against
+  it) and set right-aligned with `font-variant-numeric: tabular-nums`,
+  header included. Word aligns them right too. Text stays left.
+- Row roles: `<tr class="total">` and `<tr class="subtotal">` print bold
+  with a rule above (1.4pt / 1pt) in the PDF, and bold with a top border in
+  Word. The role is declared by the producer, never read from the label.
+- A grid of three columns or fewer with more than 40 rows is printed in
+  pairs of blocks side by side, each with its header (a 125-row annex went
+  from three and a half pages to under two).
+- `pdfgen_juanipis.tables`: the shared rules (numeric detection, width
+  estimates from Carlito's metrics, column floors, row roles).
+
+### Changed
+- Column widths: no column is narrower than its longest word (bold in the
+  header) nor a numeric column than its widest figure. Spare width goes to
+  the text columns; a numeric column stops growing once its header fits in
+  two lines. When the floors do not fit, the widest columns give way first,
+  so short words are not hyphenated to make room for long ones.
+- Data grids: the label column is as wide as nine in ten of its labels need
+  (was a fixed 120pt), value columns are evened out, a grid of three
+  columns or fewer takes the width its content needs instead of the whole
+  line, and a grid of seven columns or more uses tighter cell padding.
+- Breaking: a body table of 8 rows or fewer is kept whole (unless it is
+  taller than a page); a longer one keeps its first two and last two rows
+  together, so no page opens or closes on a single row of it.
+- The table title and the source note are never split across pages.
+- Cell and header text keeps its no-break spaces (`str.split()` used to
+  turn «(<&nbsp;5&nbsp;años)» back into breakable spaces).
+
 ## 0.2.3 - 2026-11-29
 
 Table cells hyphenate instead of cutting words at a random letter.

@@ -248,8 +248,18 @@ puede llevar y cómo las implementa cada exportador:
 | `span.figure-title`, `span.figure-subcaption` | Rótulo «Figura N.» y fuente bajo la figura |
 | `p.section-subtitle` | Subtítulo bajo el título de sección |
 | `div.chart` | Contenedor de gráfico (como `<figure>`) |
-| `table.body-table` (o `tabla-cuerpo`) | Tabla de cuerpo: anchos por contenido, puede partirse |
-| `div.table-caption` tras una tabla | Línea de fuente bajo la tabla |
+| `table.body-table` (o `tabla-cuerpo`) | Tabla de cuerpo: anchos por contenido; de 8 filas o menos no se parte, y más larga nunca deja una fila sola al inicio o al final de una página |
+| `tr.total` / `tr.subtotal` | Fila de total o subtotal declarada: filete superior y negrita (PDF y Word) |
+| `div.table-caption` tras una tabla | Línea de fuente bajo la tabla; nunca se parte entre páginas |
+| `<caption>` de una tabla | Nombre de la tabla, impreso encima |
+
+Además, sin directiva: una columna cuyas celdas son números (con los
+separadores de miles y decimales del idioma del documento, signo y `%`) se
+alinea a la derecha con cifras tabulares, encabezado incluido; ninguna
+columna es más angosta que su palabra más larga (ni una numérica que su
+cifra más ancha); una tabla de datos de tres columnas o menos toma el ancho
+que pide su contenido y, si pasa de 40 filas, se imprime en dos bloques lado
+a lado. Un espacio duro (`&nbsp;`) en una celda o un encabezado se respeta.
 | `style="text-align:…"` en `<p>` | Alineación del párrafo |
 | `section[data-section-type=cover]` / `.cover-section` | Portada (solo PDF) |
 

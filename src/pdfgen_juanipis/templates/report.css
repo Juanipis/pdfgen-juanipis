@@ -436,6 +436,102 @@ figure.figure-unresolved,
   page-break-inside: avoid;
 }
 
+/* ── Numbers ─────────────────────────────────────────────────────────────
+   A column whose cells are numbers (decided by the parser from the
+   content, in the document's own thousands and decimal marks) is set
+   right-aligned with tabular figures: units under units, decimal marks in
+   a column. Its header aligns with it. A figure never breaks across lines
+   (its column is at least as wide as its widest figure). */
+.pdfgen-table th.num,
+.pdfgen-table td.num,
+.pdfgen-table.is-body th.num,
+.pdfgen-table.is-body td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdfgen-table td.num {
+  white-space: nowrap;
+}
+
+/* A group title spans several columns: it stays centred over them. */
+.pdfgen-table thead th.col-group {
+  text-align: center;
+}
+
+/* ── Totals ──────────────────────────────────────────────────────────────
+   A row the producer declares as a total (`<tr class="total">`) or a
+   subtotal closes a block: a rule above it and bold cells. */
+.pdfgen-table tr.row-total td,
+.pdfgen-table tr.row-subtotal td {
+  font-weight: 700 !important;
+}
+
+.pdfgen-table tr.row-total td {
+  border-top: 1.4pt solid #000000;
+}
+
+.pdfgen-table tr.row-subtotal td {
+  border-top: 1pt solid #000000;
+}
+
+/* ── Breaking ────────────────────────────────────────────────────────────
+   A short table is kept whole (`wrap-keep`). One that may break keeps its
+   first two and its last two rows together (`rows-lead`, `rows-tail`), so
+   no page opens or closes on a single row of it. The empty `rows-anchor`
+   group in front of the lead is what lets WeasyPrint move the lead whole:
+   it lays the FIRST body group out as if the page were empty. */
+.table-wrap.wrap-keep {
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+.pdfgen-table tbody.rows-lead,
+.pdfgen-table tbody.rows-tail {
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+.pdfgen-table tbody.rows-lead {
+  break-before: avoid;
+}
+
+/* A long grid of three columns or fewer, in blocks side by side. Each pair
+   of blocks is one layout row, kept whole, each block with its header. */
+.table-pair {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  margin: 0 0 6pt 0;
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+.table-pair td.pair-block {
+  border: none;
+  padding: 0;
+  vertical-align: top;
+}
+
+.table-pair td.pair-gap {
+  border: none;
+  padding: 0;
+  width: 14pt;
+}
+
+/* A grid of many columns: tighter side padding, so the words and the
+   figures it holds fit their columns (tables.DENSE_CELL_PAD_PT). */
+.pdfgen-table.is-dense th,
+.pdfgen-table.is-dense td {
+  padding-left: 2.5pt;
+  padding-right: 2.5pt;
+}
+
+.pdfgen-table.is-split {
+  width: 100%;
+  margin: 0;
+}
+
 /* ── Body tables ─────────────────────────────────────────────────────────
    A table inside a section is prose in a grid: text-heavy cells read
    left-aligned, and the grid MUST be allowed to break across pages. */
@@ -463,9 +559,9 @@ figure.figure-unresolved,
 
 /* A grid taller than a page: `avoid` on something that cannot fit is an
    impossible instruction, and the result would be blank pages. */
-.table-wrap.wrap-body,
-.table-wrap.wrap-long {
+.table-wrap.wrap-break {
   page-break-inside: auto;
+  break-inside: auto;
 }
 
 /* What does hold when a table breaks: a ROW is never cut in half. */
@@ -484,6 +580,9 @@ figure.figure-unresolved,
   line-height: 1.3;
   margin: 8pt 0 4pt 0;
   page-break-after: avoid;
+  break-after: avoid;
+  page-break-inside: avoid;
+  break-inside: avoid;
 }
 
 /* The table's source line, under the grid: same conventions as a figure
@@ -496,6 +595,9 @@ figure.figure-unresolved,
   line-height: 1.25;
   margin: 3pt 0 10pt 0;
   page-break-before: avoid;
+  /* A source note is one annotation: never split across two pages. */
+  page-break-inside: avoid;
+  break-inside: avoid;
 }
 
 /* ── Leftover footnotes / notes (flow after the content) ───────────────── */

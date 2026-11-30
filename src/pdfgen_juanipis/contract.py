@@ -24,7 +24,6 @@ reporting them as unknown.
 from __future__ import annotations
 
 import logging
-import math
 import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Literal, Optional, Tuple
@@ -67,20 +66,31 @@ PAGE_SIDE_MARGIN_PT = 85.0
 TEXT_WIDTH_PT = PAGE_WIDTH_PT - 2 * PAGE_SIDE_MARGIN_PT
 
 
-def body_table_widths(rows: List[List[str]]) -> List[float]:
+def body_table_widths(
+    rows: List[List[str]],
+    *,
+    total_width_pt: float = TEXT_WIDTH_PT,
+    font_size_pt: float = 8.5,
+    numeric: Optional[List[bool]] = None,
+    language: Optional[str] = None,
+    header_rows: int = 1,
+) -> List[float]:
     """Share of the printable width per column, used by Word and PDF alike.
 
-    Square-root weighting gives prose room without letting one long cell
-    squeeze the numeric columns to nothing.
+    ``rows`` starts with the header row(s). No column is narrower than its
+    longest word, nor a numeric column than its widest number; the rest is
+    weighted by the square root of each column's longest cell, which gives
+    prose room without letting one long cell squeeze the numeric columns
+    to nothing. See :func:`pdfgen_juanipis.tables.body_widths_pt`.
     """
-    count = max((len(row) for row in rows), default=0)
-    weights = [
-        math.sqrt(max(12, min(360, max(
-            (len(str(row[i])) for row in rows if i < len(row)), default=0,
-        )))) for i in range(count)
-    ]
-    total = sum(weights)
-    return [w / total for w in weights] if total else []
+    from pdfgen_juanipis.tables import body_widths_pt
+
+    widths = body_widths_pt(
+        rows, total_width_pt=total_width_pt, font_size_pt=font_size_pt,
+        numeric=numeric, language=language, header_rows=header_rows,
+    )
+    total = sum(widths)
+    return [w / total for w in widths] if total else []
 
 
 # ────────────────────────── document headings ────────────────────────────
@@ -280,6 +290,25 @@ _BUILTIN_DIRECTIVES: Tuple[RenderDirective, ...] = (
         semantics="Spanish alias of `body-table`.",
         pdf="same as `body-table`",
         docx="same as `body-table`",
+    ),
+    RenderDirective(
+        key="total",
+        kind="class",
+        applies_to="<tr>",
+        semantics="The row is a total of the rows above it (declared by the "
+                  "producer, never inferred from its label).",
+        pdf="rule above the row and bold cells (report.css `tr.row-total`)",
+        docx="top border on the row's cells and bold runs",
+        emitted=True,
+    ),
+    RenderDirective(
+        key="subtotal",
+        kind="class",
+        applies_to="<tr>",
+        semantics="The row is a subtotal of some of the rows above it.",
+        pdf="thinner rule above the row and bold cells (report.css `tr.row-subtotal`)",
+        docx="top border on the row's cells and bold runs",
+        emitted=True,
     ),
     RenderDirective(
         key="text-align",

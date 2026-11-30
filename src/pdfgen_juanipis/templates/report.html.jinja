@@ -19,16 +19,33 @@
       {% set ns.num_cols = ns.num_cols + (g.months | length) %}
     {% endfor %}
     {% set num_cols = flat | length if flat else ns.num_cols %}
-    {% if table.title %}
-    <div class="table-title">{{ table.title }}</div>
-    {% endif %}
-    {# A data grid taller than a page cannot honour page-break-inside:avoid;
-       above the threshold it may break (rows stay whole, the header repeats). #}
-    <div class="table-wrap{{ ' wrap-body' if body else '' }}{{ ' wrap-long' if table.breakable else '' }}">
-      <table class="pdfgen-table{{ ' is-body' if body else '' }}">
-        {% if table.column_widths %}
+    {% set numeric = table.numeric or [] %}
+    {% macro num(i) %}{{ ' num' if numeric and i < (numeric | length) and numeric[i] else '' }}{% endmacro %}
+    {% macro cell(row, text) %}{% if row.emphasised %}<strong>{{ text }}</strong>{% else %}{{ text }}{% endif %}{% endmacro %}
+    {% macro row_html(row) %}
+            <tr{% if row.role %} class="row-{{ row.role }}"{% endif %}>
+              <td class="col-label{{ num(0) }}">{{ cell(row, row.dep) }}</td>
+              {% for val in row.vals %}
+              <td class="{{ num(loop.index)|trim }}">{{ cell(row, val) }}</td>
+              {% endfor %}
+            </tr>
+    {% endmacro %}
+    {% macro row_group(kind, rows) %}
+        {% if kind == 'lead' %}
+        {# An empty first row group: WeasyPrint lays the FIRST body group out
+           as if the page were empty, so a kept-together lead in that place
+           would still be split. Behind this anchor it moves whole. #}
+        <tbody class="rows-anchor"></tbody>
+        {% endif %}
+        <tbody class="rows-{{ kind }}">
+          {% for row in rows %}{{ row_html(row) }}{% endfor %}
+        </tbody>
+    {% endmacro %}
+    {% macro grid(groups, widths, width_pt, extra_class) %}
+      <table class="pdfgen-table{{ ' is-body' if body else '' }}{{ ' is-dense' if table.dense else '' }}{{ extra_class }}"{% if width_pt %} style="width: {{ '%.2f' % width_pt }}pt;"{% endif %}>
+        {% if widths %}
         <colgroup>
-          {% for width in table.column_widths %}
+          {% for width in widths %}
           <col style="width: {{ '%.2f' % width }}pt;">
           {% endfor %}
         </colgroup>
@@ -45,40 +62,58 @@
         <thead>
           {% if flat %}
           <tr>
-            <th class="col-label">{{ dep_header }}</th>
+            <th class="col-label{{ num(0) }}">{{ dep_header }}</th>
             {% for header in flat %}
-            <th class="col-num">{{ header }}</th>
+            <th class="col-num{{ num(loop.index) }}">{{ header }}</th>
             {% endfor %}
           </tr>
           {% else %}
           <tr>
-            <th class="col-label" rowspan="2">{{ dep_header }}</th>
+            <th class="col-label{{ num(0) }}" rowspan="2">{{ dep_header }}</th>
             {% for g in table.groups %}
-            <th class="col-num" colspan="{{ g.months | length }}">{{ g.title }}</th>
+            <th class="col-num col-group" colspan="{{ g.months | length }}">{{ g.title }}</th>
             {% endfor %}
           </tr>
           <tr>
+            {% set sub = namespace(i=1) %}
             {% for g in table.groups %}
               {% for month in g.months %}
-              <th class="col-num">{{ month }}</th>
+              <th class="col-num{{ num(sub.i) }}">{{ month }}</th>
+              {% set sub.i = sub.i + 1 %}
               {% endfor %}
             {% endfor %}
           </tr>
           {% endif %}
         </thead>
         {% endif %}
-        <tbody>
-          {% for row in table.rows %}
-          <tr>
-            <td class="col-label">{% if row.emphasised %}<strong>{{ row.dep }}</strong>{% else %}{{ row.dep }}{% endif %}</td>
-            {% for val in row.vals %}
-            <td>{% if row.emphasised %}<strong>{{ val }}</strong>{% else %}{{ val }}{% endif %}</td>
-            {% endfor %}
-          </tr>
-          {% endfor %}
-        </tbody>
+        {% for group in groups %}{{ row_group(group.kind, group.rows) }}{% endfor %}
       </table>
+    {% endmacro %}
+    {% if table.title %}
+    <div class="table-title">{{ table.title }}</div>
+    {% endif %}
+    {% if table.pairs %}
+    {# A long grid of three columns or fewer, in blocks side by side: each
+       pair of blocks is kept whole and carries its own header. Read down
+       the left block, then the right one. #}
+    <div class="table-wrap wrap-break wrap-pairs">
+      {% for pair in table.pairs %}
+      <table class="table-pair">
+        <tr>
+          <td class="pair-block">{{ grid([{'kind': 'rows', 'rows': pair[0]}], table.column_widths, None, ' is-split') }}</td>
+          <td class="pair-gap"></td>
+          <td class="pair-block">{% if pair | length > 1 %}{{ grid([{'kind': 'rows', 'rows': pair[1]}], table.column_widths, None, ' is-split') }}{% endif %}</td>
+        </tr>
+      </table>
+      {% endfor %}
     </div>
+    {% else %}
+    {# A short table is kept whole; a long one may break (rows stay whole,
+       the header repeats, and its first and last two rows travel together). #}
+    <div class="table-wrap {{ 'wrap-keep' if table.keep else 'wrap-break' }}{{ ' wrap-body' if body else '' }}{{ ' wrap-long' if table.breakable else '' }}">
+      {{ grid(table.row_groups or [{'kind': 'rows', 'rows': table.rows}], table.column_widths, table.table_width, '') }}
+    </div>
+    {% endif %}
     {% if table.caption %}
     <div class="table-caption">{{ table.caption }}</div>
     {% endif %}
